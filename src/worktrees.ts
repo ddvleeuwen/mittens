@@ -10,6 +10,8 @@ export interface BranchList {
   branches: string[];
   /** Branches that already have a checkout, with its folder. */
   checkedOut: Map<string, string>;
+  /** Branches whose target worktree folder already exists (e.g. on another branch or detached). */
+  existingWorktrees: Set<string>;
 }
 
 export type Target = { kind: "branch"; name: string } | { kind: "create"; name: string };
@@ -43,13 +45,15 @@ export class Worktrees {
 
   async list(): Promise<BranchList> {
     await this.git.fetch();
-    const [{ main, byBranch }, names] = await Promise.all([this.git.worktrees(), this.git.branches()]);
+    const [{ main, byBranch, paths }, names] = await Promise.all([this.git.worktrees(), this.git.branches()]);
+    const repoName = main.split("/").pop()!;
     const base = DEFAULT_BRANCHES.find((b) => names.includes(b)) ?? names[0] ?? DEFAULT_BRANCHES[0];
     return {
-      repoName: main.split("/").pop()!,
+      repoName,
       base,
       branches: [base, ...names.filter((n) => n !== base).sort()],
       checkedOut: byBranch,
+      existingWorktrees: new Set(names.filter((n) => paths.has(this.pathFor(repoName, n)))),
     };
   }
 
@@ -68,22 +72,31 @@ export class Worktrees {
   async prepare(target: Target, list: BranchList, progress: Progress): Promise<string> {
     progress("Fetching origin…");
     await this.git.fetch();
-    const { byBranch } = await this.git.worktrees();
+    const { byBranch, paths } = await this.git.worktrees();
     return target.kind === "create"
-      ? this.create(target.name, list, progress)
-      : this.update(target.name, list, byBranch.get(target.name), progress);
+      ? this.create(target.name, list, paths, progress)
+      : this.update(target.name, list, byBranch.get(target.name), paths, progress);
   }
 
-  private async create(name: string, list: BranchList, progress: Progress): Promise<string> {
+  private async create(name: string, list: BranchList, paths: Set<string>, progress: Progress): Promise<string> {
     const from = `origin/${list.base}`;
     const path = this.pathFor(list.repoName, name);
-    progress(`Creating ${name} from ${from}…`);
-    await this.git.run("worktree", "add", "--no-track", "-b", name, path, from);
+    if (paths.has(path)) {
+      const files = await this.git.at(path).changes();
+      if (files) throw new DirtyCheckout(path, files);
+      progress(`Creating ${name} from ${from}…`);
+      await this.git.at(path).run("checkout", "--no-track", "-b", name, from);
+    } else {
+      progress(`Creating ${name} from ${from}…`);
+      await this.git.run("worktree", "add", "--no-track", "-b", name, path, from);
+    }
     await this.assertAt(path, from);
     return path;
   }
 
-  private async update(name: string, list: BranchList, existing: string | undefined, progress: Progress): Promise<string> {
+  private async update(
+    name: string, list: BranchList, existing: string | undefined, paths: Set<string>, progress: Progress,
+  ): Promise<string> {
     const remote = `origin/${name}`;
     const [hasRemote, hasLocal] = await Promise.all([
       this.git.hasRef(`refs/remotes/${remote}`),
@@ -96,9 +109,17 @@ export class Worktrees {
       if (files) throw new DirtyCheckout(path, files);
     } else {
       path = this.pathFor(list.repoName, name);
-      progress(`Creating worktree for ${name}…`);
-      if (hasLocal) await this.git.run("worktree", "add", path, name);
-      else await this.git.run("worktree", "add", "--track", "-b", name, path, remote);
+      if (paths.has(path)) {
+        const files = await this.git.at(path).changes();
+        if (files) throw new DirtyCheckout(path, files);
+        progress(`Checking out ${name}…`);
+        if (hasLocal) await this.git.at(path).run("checkout", name);
+        else await this.git.at(path).run("checkout", "--track", "-b", name, remote);
+      } else {
+        progress(`Creating worktree for ${name}…`);
+        if (hasLocal) await this.git.run("worktree", "add", path, name);
+        else await this.git.run("worktree", "add", "--track", "-b", name, path, remote);
+      }
     }
 
     if (!hasRemote) return path; // never pushed: nothing to pull
@@ -120,7 +141,7 @@ export class Worktrees {
   /** `<worktrees.directory>/<repo>/<branch>`, as Herdr's own New worktree does. */
   private pathFor(repoName: string, branch: string): string {
     const worktrees = settings().worktrees as { directory?: string } | undefined;
-    const dir = (worktrees?.directory ?? DEFAULT_WORKTREE_DIR).replace(/^~(?=\/|$)/, home());
+    const dir = (worktrees?.directory ?? DEFAULT_WORKTREE_DIR).replace(/^~(?=\/|$)/, home()).replace(/\/+$/, "");
     return `${dir}/${repoName}/${branch.replaceAll("/", "-")}`;
   }
 }

@@ -62,17 +62,20 @@ export class Git {
   }
 
   /** Every checkout of this repo: the main one first, then its worktrees. */
-  async worktrees(): Promise<{ main: string; byBranch: Map<string, string> }> {
+  async worktrees(): Promise<{ main: string; byBranch: Map<string, string>; paths: Set<string> }> {
     const out = await this.run("worktree", "list", "--porcelain");
     const byBranch = new Map<string, string>();
+    const paths = new Set<string>();
     let main: string | null = null;
     for (const block of out.split("\n\n")) {
       const path = /^worktree (.+)$/m.exec(block)?.[1];
       if (!path) continue;
       main ??= path;
+      if (/^prunable/m.test(block)) continue;
+      paths.add(path);
       const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
-      if (branch && !/^prunable/m.test(block)) byBranch.set(branch, path);
+      if (branch) byBranch.set(branch, path);
     }
-    return { main: main ?? this.cwd, byBranch };
+    return { main: main ?? this.cwd, byBranch, paths };
   }
 }
