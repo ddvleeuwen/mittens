@@ -1,0 +1,1 @@
+{ "place": "none", "title": "Mittens", "overlay": { "kind": "popup", "at": "top", "offset": 40, "width": 640, "height": 0.7 }, "palette": [{ "title": "Mittens: open OpenCode in a repo…", "command": "mod.open", "args": { "name": "mittens" }, "words": "opencode project folder repo branch worktree mittens" }] }
