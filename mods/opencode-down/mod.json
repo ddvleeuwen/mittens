@@ -1,0 +1,1 @@
+{ "place": "none", "title": "OpenCode (down)", "overlay": { "kind": "popup", "width": 1, "height": 1 }, "palette": [{ "title": "Open OpenCode (down)", "command": "mod.open", "args": { "name": "opencode-down" }, "words": "opencode agent" }] }

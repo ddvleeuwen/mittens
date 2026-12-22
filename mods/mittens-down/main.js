@@ -3,7 +3,7 @@
 // src/main.ts
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
-import { checking, closeOverlay, props, run, theme } from "herdr";
+import { checking, closeOverlay, focused, props, run, spaces, theme } from "herdr";
 
 // src/config.ts
 var ROOTS = [
@@ -132,15 +132,18 @@ ${(r.stderr || r.stdout).trim()}`);
   async worktrees() {
     const out = await this.run("worktree", "list", "--porcelain");
     const byBranch = /* @__PURE__ */ new Map();
+    const paths = /* @__PURE__ */ new Set();
     let main = null;
     for (const block of out.split("\n\n")) {
       const path = /^worktree (.+)$/m.exec(block)?.[1];
       if (!path) continue;
       main ??= path;
+      if (/^prunable/m.test(block)) continue;
+      paths.add(path);
       const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
-      if (branch && !/^prunable/m.test(block)) byBranch.set(branch, path);
+      if (branch) byBranch.set(branch, path);
     }
-    return { main: main ?? this.cwd, byBranch };
+    return { main: main ?? this.cwd, byBranch, paths };
   }
 };
 
@@ -162,13 +165,15 @@ var Worktrees = class {
   }
   async list() {
     await this.git.fetch();
-    const [{ main, byBranch }, names] = await Promise.all([this.git.worktrees(), this.git.branches()]);
+    const [{ main, byBranch, paths }, names] = await Promise.all([this.git.worktrees(), this.git.branches()]);
+    const repoName = main.split("/").pop();
     const base = DEFAULT_BRANCHES.find((b) => names.includes(b)) ?? names[0] ?? DEFAULT_BRANCHES[0];
     return {
-      repoName: main.split("/").pop(),
+      repoName,
       base,
       branches: [base, ...names.filter((n) => n !== base).sort()],
-      checkedOut: byBranch
+      checkedOut: byBranch,
+      existingWorktrees: new Set(names.filter((n) => paths.has(this.pathFor(repoName, n))))
     };
   }
   /** Stashes or throws away the changes in a checkout. */
@@ -185,18 +190,25 @@ var Worktrees = class {
   async prepare(target, list, progress) {
     progress("Fetching origin\u2026");
     await this.git.fetch();
-    const { byBranch } = await this.git.worktrees();
-    return target.kind === "create" ? this.create(target.name, list, progress) : this.update(target.name, list, byBranch.get(target.name), progress);
+    const { byBranch, paths } = await this.git.worktrees();
+    return target.kind === "create" ? this.create(target.name, list, paths, progress) : this.update(target.name, list, byBranch.get(target.name), paths, progress);
   }
-  async create(name, list, progress) {
+  async create(name, list, paths, progress) {
     const from = `origin/${list.base}`;
     const path = this.pathFor(list.repoName, name);
-    progress(`Creating ${name} from ${from}\u2026`);
-    await this.git.run("worktree", "add", "--no-track", "-b", name, path, from);
+    if (paths.has(path)) {
+      const files = await this.git.at(path).changes();
+      if (files) throw new DirtyCheckout(path, files);
+      progress(`Creating ${name} from ${from}\u2026`);
+      await this.git.at(path).run("checkout", "--no-track", "-b", name, from);
+    } else {
+      progress(`Creating ${name} from ${from}\u2026`);
+      await this.git.run("worktree", "add", "--no-track", "-b", name, path, from);
+    }
     await this.assertAt(path, from);
     return path;
   }
-  async update(name, list, existing, progress) {
+  async update(name, list, existing, paths, progress) {
     const remote = `origin/${name}`;
     const [hasRemote, hasLocal] = await Promise.all([
       this.git.hasRef(`refs/remotes/${remote}`),
@@ -208,9 +220,17 @@ var Worktrees = class {
       if (files) throw new DirtyCheckout(path, files);
     } else {
       path = this.pathFor(list.repoName, name);
-      progress(`Creating worktree for ${name}\u2026`);
-      if (hasLocal) await this.git.run("worktree", "add", path, name);
-      else await this.git.run("worktree", "add", "--track", "-b", name, path, remote);
+      if (paths.has(path)) {
+        const files = await this.git.at(path).changes();
+        if (files) throw new DirtyCheckout(path, files);
+        progress(`Checking out ${name}\u2026`);
+        if (hasLocal) await this.git.at(path).run("checkout", name);
+        else await this.git.at(path).run("checkout", "--track", "-b", name, remote);
+      } else {
+        progress(`Creating worktree for ${name}\u2026`);
+        if (hasLocal) await this.git.run("worktree", "add", path, name);
+        else await this.git.run("worktree", "add", "--track", "-b", name, path, remote);
+      }
     }
     if (!hasRemote) return path;
     progress(`Pulling ${name}\u2026`);
@@ -229,7 +249,7 @@ var Worktrees = class {
   /** `<worktrees.directory>/<repo>/<branch>`, as Herdr's own New worktree does. */
   pathFor(repoName, branch) {
     const worktrees = settings().worktrees;
-    const dir = (worktrees?.directory ?? DEFAULT_WORKTREE_DIR).replace(/^~(?=\/|$)/, home2());
+    const dir = (worktrees?.directory ?? DEFAULT_WORKTREE_DIR).replace(/^~(?=\/|$)/, home2()).replace(/\/+$/, "");
     return `${dir}/${repoName}/${branch.replaceAll("/", "-")}`;
   }
 };
@@ -367,9 +387,12 @@ var Mittens = class extends View {
     this.show({ kind: "repos" }, cx);
   }
   launch(folder, name, inTab) {
+    const hasSpace = spaces().some((s) => s.active);
+    const hasPane = !!focused()?.pane;
     closeOverlay(props().overlay);
     const argv = [this.opencode];
-    if (inTab) run("tab.new", { name, folder, argv });
+    if (!hasSpace) run("space.new", { folder, tab: name, argv });
+    else if (inTab || !hasPane) run("tab.new", { name, folder, argv });
     else run("terminal.open", { argv, folder, place: SPLIT });
   }
   tabName(list, repo, path) {
@@ -399,7 +422,8 @@ var Mittens = class extends View {
   header(t) {
     const s = this.screen;
     const title = s.kind === "repos" ? "Open OpenCode in\u2026" : `Branch for ${s.repo.name}`;
-    const hint = s.kind === "repos" ? "\u21B5 next \xB7 Esc" : `\u21B5 split ${SPLIT === "down" ? "\u2193" : "\u2192"} \xB7 \u2318\u21B5 tab \xB7 Esc back`;
+    const openHint = focused()?.pane ? `\u21B5 split ${SPLIT === "down" ? "\u2193" : "\u2192"} \xB7 \u2318\u21B5 tab` : "\u21B5 open";
+    const hint = s.kind === "repos" ? "\u21B5 next \xB7 Esc" : `${openHint} \xB7 Esc back`;
     return h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(title)).child(div().text_size(11).text_color(t.dim).child(hint));
   }
   row(row, i, t) {
@@ -416,7 +440,8 @@ var Mittens = class extends View {
       case "branch": {
         const list = this.branchList();
         const isBase = row.name === list?.base;
-        const notes = [isBase && "default", list?.checkedOut.has(row.name) ? "checked out" : "new worktree"].filter(Boolean);
+        const status = list?.checkedOut.has(row.name) ? "checked out" : list?.existingWorktrees.has(row.name) ? "existing worktree" : "new worktree";
+        const notes = [isBase && "default", status].filter(Boolean);
         return base.child(label(row.name).when(isBase, (d) => d.font_semibold())).child(note(notes.join(" \xB7 ")));
       }
     }

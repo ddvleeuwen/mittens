@@ -2,7 +2,7 @@
 // checkout that is exactly at origin. See README.md.
 import { View, div, type Context, type NativeElement } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
-import { checking, closeOverlay, props, run, theme } from "herdr";
+import { checking, closeOverlay, focused, props, run, spaces, theme } from "herdr";
 import { SPLIT } from "./config";
 import { findOpencode } from "./opencode";
 import { findRepos, matchesAll, searchRepos, type Repo } from "./repos";
@@ -170,9 +170,12 @@ export default class Mittens extends View {
   }
 
   private launch(folder: string, name: string, inTab: boolean) {
+    const hasSpace = spaces().some((s) => s.active);
+    const hasPane = !!focused()?.pane;
     closeOverlay(props().overlay);
     const argv = [this.opencode];
-    if (inTab) run("tab.new", { name, folder, argv });
+    if (!hasSpace) run("space.new", { folder, tab: name, argv });
+    else if (inTab || !hasPane) run("tab.new", { name, folder, argv });
     else run("terminal.open", { argv, folder, place: SPLIT });
   }
 
@@ -226,7 +229,8 @@ export default class Mittens extends View {
   private header(t: Colors): NativeElement {
     const s = this.screen;
     const title = s.kind === "repos" ? "Open OpenCode in…" : `Branch for ${s.repo.name}`;
-    const hint = s.kind === "repos" ? "↵ next · Esc" : `↵ split ${SPLIT === "down" ? "↓" : "→"} · ⌘↵ tab · Esc back`;
+    const openHint = focused()?.pane ? `↵ split ${SPLIT === "down" ? "↓" : "→"} · ⌘↵ tab` : "↵ open";
+    const hint = s.kind === "repos" ? "↵ next · Esc" : `${openHint} · Esc back`;
     return h_flex().items_center()
       .child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(title))
       .child(div().text_size(11).text_color(t.dim).child(hint));
@@ -255,7 +259,12 @@ export default class Mittens extends View {
       case "branch": {
         const list = this.branchList();
         const isBase = row.name === list?.base;
-        const notes = [isBase && "default", list?.checkedOut.has(row.name) ? "checked out" : "new worktree"].filter(Boolean);
+        const status = list?.checkedOut.has(row.name)
+          ? "checked out"
+          : list?.existingWorktrees.has(row.name)
+            ? "existing worktree"
+            : "new worktree";
+        const notes = [isBase && "default", status].filter(Boolean);
         return base
           .child(label(row.name).when(isBase, (d) => d.font_semibold()))
           .child(note(notes.join(" · ")));
