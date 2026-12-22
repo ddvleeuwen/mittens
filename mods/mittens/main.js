@@ -5,16 +5,6 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { checking, closeOverlay, props, run, theme } from "herdr";
 
-// src/opencode.ts
-import { exec } from "herdr";
-async function findOpencode() {
-  const r = await exec("/bin/sh", ["-c", 'command -v opencode || ls "$HOME/.opencode/bin/opencode"']).catch(() => null);
-  return r?.stdout.trim().split("\n")[0] || "opencode";
-}
-
-// src/repos.ts
-import { exec as exec2, home } from "herdr";
-
 // src/config.ts
 var ROOTS = [
   "IdeaProjects",
@@ -33,8 +23,17 @@ var DEPTH = 3;
 var DEFAULT_WORKTREE_DIR = "~/.herdr/worktrees";
 var DEFAULT_BRANCHES = ["master", "main"];
 var GIT_TIMEOUT_MS = 12e4;
+var SPLIT = "right";
+
+// src/opencode.ts
+import { exec } from "herdr";
+async function findOpencode() {
+  const r = await exec("/bin/sh", ["-c", 'command -v opencode || ls "$HOME/.opencode/bin/opencode"']).catch(() => null);
+  return r?.stdout.trim().split("\n")[0] || "opencode";
+}
 
 // src/repos.ts
+import { exec as exec2, home } from "herdr";
 async function findRepos() {
   const h = home();
   const found = await Promise.all(
@@ -292,7 +291,10 @@ var Mittens = class extends View {
     this.input.focus();
     cx.notify();
   }
-  /** Runs a step, showing progress and turning failures into a message instead of closing. */
+  /**
+   * Runs a step, showing progress and turning failures into a message instead of closing.
+   * `work` gets the task's own context: the one passed in is only valid until this call returns.
+   */
   task(cx, work) {
     cx.spawn(async (cx2) => {
       const progress = (msg) => {
@@ -301,7 +303,7 @@ var Mittens = class extends View {
         cx2.notify();
       };
       try {
-        await work(progress);
+        await work(progress, cx2);
       } catch (e) {
         this.error = e instanceof Error ? e.message : String(e);
       } finally {
@@ -319,7 +321,10 @@ var Mittens = class extends View {
         return this.openRepo(row.repo, cx);
       case "branch":
       case "create":
-        if (s.kind === "branches" && s.list) this.openBranch(s.repo, s.worktrees, s.list, row, inTab, cx);
+        if (s.kind === "branches" && s.list) {
+          const { repo, worktrees, list } = s;
+          this.task(cx, (progress, cx2) => this.openBranch(repo, worktrees, list, row, inTab, progress, cx2));
+        }
         return;
       case "cleanup":
         if (s.kind === "dirty") this.cleanUp(s, row.how, inTab, cx);
@@ -328,32 +333,30 @@ var Mittens = class extends View {
   }
   openRepo(repo, cx) {
     const worktrees = new Worktrees(repo.path);
-    this.task(cx, async (progress) => {
+    this.task(cx, async (progress, cx2) => {
       if (!await worktrees.isRepo()) return this.launch(repo.path, repo.name, false);
-      this.show({ kind: "branches", repo, worktrees, list: null }, cx);
+      this.show({ kind: "branches", repo, worktrees, list: null }, cx2);
       progress("Fetching branches\u2026");
       const list = await worktrees.list();
       if (this.screen.kind === "branches" && this.screen.repo === repo) this.screen.list = list;
     });
   }
-  openBranch(repo, worktrees, list, target, inTab, cx) {
-    this.task(cx, async (progress) => {
-      try {
-        const path = await worktrees.prepare(target, list, progress);
-        this.launch(path, this.tabName(list, repo, path), inTab);
-      } catch (e) {
-        if (!(e instanceof DirtyCheckout)) throw e;
-        this.show({ kind: "dirty", repo, worktrees, list, target, path: e.path, files: e.files }, cx, { clearQuery: false });
-      }
-    });
+  async openBranch(repo, worktrees, list, target, inTab, progress, cx) {
+    try {
+      const path = await worktrees.prepare(target, list, progress);
+      this.launch(path, this.tabName(list, repo, path), inTab);
+    } catch (e) {
+      if (!(e instanceof DirtyCheckout)) throw e;
+      this.show({ kind: "dirty", repo, worktrees, list, target, path: e.path, files: e.files }, cx, { clearQuery: false });
+    }
   }
   cleanUp(s, how, inTab, cx) {
     if (how === "keep") return this.launch(s.path, this.tabName(s.list, s.repo, s.path), inTab);
-    this.task(cx, async (progress) => {
+    this.task(cx, async (progress, cx2) => {
       progress(how === "stash" ? "Stashing changes\u2026" : "Discarding changes\u2026");
       await s.worktrees.clean(s.path, how, s.target.name);
-      this.show({ kind: "branches", repo: s.repo, worktrees: s.worktrees, list: s.list }, cx, { clearQuery: false });
-      this.openBranch(s.repo, s.worktrees, s.list, s.target, inTab, cx);
+      this.show({ kind: "branches", repo: s.repo, worktrees: s.worktrees, list: s.list }, cx2, { clearQuery: false });
+      await this.openBranch(s.repo, s.worktrees, s.list, s.target, inTab, progress, cx2);
     });
   }
   back(cx) {
@@ -367,7 +370,7 @@ var Mittens = class extends View {
     closeOverlay(props().overlay);
     const argv = [this.opencode];
     if (inTab) run("tab.new", { name, folder, argv });
-    else run("terminal.open", { argv, folder, place: "right" });
+    else run("terminal.open", { argv, folder, place: SPLIT });
   }
   tabName(list, repo, path) {
     return path === repo.path ? repo.name : `${list.repoName}: ${path.split("/").pop()}`;
@@ -396,7 +399,7 @@ var Mittens = class extends View {
   header(t) {
     const s = this.screen;
     const title = s.kind === "repos" ? "Open OpenCode in\u2026" : `Branch for ${s.repo.name}`;
-    const hint = s.kind === "repos" ? "\u21B5 next \xB7 Esc" : "\u21B5 split \xB7 \u2318\u21B5 tab \xB7 Esc back";
+    const hint = s.kind === "repos" ? "\u21B5 next \xB7 Esc" : `\u21B5 split ${SPLIT === "down" ? "\u2193" : "\u2192"} \xB7 \u2318\u21B5 tab \xB7 Esc back`;
     return h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(title)).child(div().text_size(11).text_color(t.dim).child(hint));
   }
   row(row, i, t) {
