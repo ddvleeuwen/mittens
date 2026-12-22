@@ -1,5 +1,7 @@
 {
   "global": {
+    "cmd-o": "mod.open:opencode-right",
+    "cmd-shift-o": "mod.open:opencode-down",
     "cmd-alt-o": "mod.open:mittens",
     "cmd-alt-shift-o": "mod.open:mittens-down"
   }

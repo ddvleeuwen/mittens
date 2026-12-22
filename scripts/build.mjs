@@ -1,11 +1,16 @@
-// Builds one Herdr mod per split direction from the same source.
+// Builds one Herdr mod per entry point and split direction.
 import { build } from "esbuild";
 
-const MODS = { mittens: "right", "mittens-down": "down" };
+const MODS = [
+  { mod: "mittens", entry: "src/main.ts", split: "right" },
+  { mod: "mittens-down", entry: "src/main.ts", split: "down" },
+  { mod: "opencode-right", entry: "src/opencode-here.ts", split: "right" },
+  { mod: "opencode-down", entry: "src/opencode-here.ts", split: "down" },
+];
 
-for (const [mod, split] of Object.entries(MODS)) {
+for (const { mod, entry, split } of MODS) {
   await build({
-    entryPoints: ["src/main.ts"],
+    entryPoints: [entry],
     bundle: true,
     format: "esm",
     target: "es2022",

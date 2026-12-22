@@ -8,8 +8,8 @@
     "typecheck": "tsc --noEmit",
     "build": "node scripts/build.mjs",
     "preview": "node scripts/preview.mjs",
-    "check": "npm run typecheck && npm run build && herdr-app check mods/mittens && herdr-app check mods/mittens-down",
-    "install-local": "npm run build && for m in mittens mittens-down; do mkdir -p \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/$m\" && cp mods/$m/main.js mods/$m/mod.json \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/$m/\"; done"
+    "check": "npm run typecheck && npm run build && herdr-app check mods/mittens && herdr-app check mods/mittens-down && herdr-app check mods/opencode-right && herdr-app check mods/opencode-down",
+    "install-local": "npm run build && for m in mittens mittens-down opencode-right opencode-down; do mkdir -p \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/$m\" && cp mods/$m/main.js mods/$m/mod.json \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/$m/\"; done"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
