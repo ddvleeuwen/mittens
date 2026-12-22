@@ -1,0 +1,17 @@
+{
+  "name": "mittens",
+  "private": true,
+  "type": "module",
+  "description": "Herdr mod: open OpenCode on a fresh worktree of any repo and branch.",
+  "scripts": {
+    "types": "mkdir -p types && cp \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}\"/herdr.d.ts \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}\"/gpui-kit.d.ts types/",
+    "typecheck": "tsc --noEmit",
+    "build": "esbuild src/main.ts --bundle --format=esm --target=es2022 --external:herdr --external:gpui-kit --external:gpui-base --outfile=mods/mittens/main.js --banner:js=\"// Built from src/ by 'npm run build'. Edit the TypeScript, not this file.\"",
+    "check": "npm run typecheck && npm run build && herdr-app check mods/mittens",
+    "install-local": "npm run build && mkdir -p \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/mittens\" && cp mods/mittens/main.js mods/mittens/mod.json \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/mittens/\""
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}
