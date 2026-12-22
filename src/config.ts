@@ -23,3 +23,6 @@ export const DEFAULT_WORKTREE_DIR = "~/.herdr/worktrees";
 export const DEFAULT_BRANCHES = ["master", "main"];
 
 export const GIT_TIMEOUT_MS = 120_000;
+
+/** Where Enter opens the OpenCode split: `mittens` goes right, `mittens-down` below. */
+export const SPLIT = __SPLIT__;

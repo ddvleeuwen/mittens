@@ -1,5 +1,6 @@
 {
   "global": {
-    "cmd-alt-o": "mod.open:mittens"
+    "cmd-alt-o": "mod.open:mittens",
+    "cmd-alt-shift-o": "mod.open:mittens-down"
   }
 }

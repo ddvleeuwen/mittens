@@ -3,9 +3,10 @@
 import { View, div, type Context, type NativeElement } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { checking, closeOverlay, props, run, theme } from "herdr";
+import { SPLIT } from "./config";
 import { findOpencode } from "./opencode";
 import { findRepos, matchesAll, searchRepos, type Repo } from "./repos";
-import { DirtyCheckout, Worktrees, type BranchList, type Cleanup, type Target } from "./worktrees";
+import { DirtyCheckout, Worktrees, type BranchList, type Cleanup, type Progress, type Target } from "./worktrees";
 
 type Screen =
   | { kind: "repos" }
@@ -84,8 +85,11 @@ export default class Mittens extends View {
     cx.notify();
   }
 
-  /** Runs a step, showing progress and turning failures into a message instead of closing. */
-  private task(cx: Context, work: (progress: (msg: string) => void) => Promise<void>) {
+  /**
+   * Runs a step, showing progress and turning failures into a message instead of closing.
+   * `work` gets the task's own context: the one passed in is only valid until this call returns.
+   */
+  private task(cx: Context, work: (progress: Progress, cx: Context) => Promise<void>) {
     cx.spawn(async (cx) => {
       const progress = (msg: string) => {
         this.busy = msg;
@@ -93,7 +97,7 @@ export default class Mittens extends View {
         cx.notify();
       };
       try {
-        await work(progress);
+        await work(progress, cx);
       } catch (e) {
         this.error = e instanceof Error ? e.message : String(e);
       } finally {
@@ -113,7 +117,10 @@ export default class Mittens extends View {
         return this.openRepo(row.repo, cx);
       case "branch":
       case "create":
-        if (s.kind === "branches" && s.list) this.openBranch(s.repo, s.worktrees, s.list, row, inTab, cx);
+        if (s.kind === "branches" && s.list) {
+          const { repo, worktrees, list } = s;
+          this.task(cx, (progress, cx) => this.openBranch(repo, worktrees, list, row, inTab, progress, cx));
+        }
         return;
       case "cleanup":
         if (s.kind === "dirty") this.cleanUp(s, row.how, inTab, cx);
@@ -123,7 +130,7 @@ export default class Mittens extends View {
 
   private openRepo(repo: Repo, cx: Context) {
     const worktrees = new Worktrees(repo.path);
-    this.task(cx, async (progress) => {
+    this.task(cx, async (progress, cx) => {
       if (!(await worktrees.isRepo())) return this.launch(repo.path, repo.name, false);
       this.show({ kind: "branches", repo, worktrees, list: null }, cx);
       progress("Fetching branches…");
@@ -132,25 +139,25 @@ export default class Mittens extends View {
     });
   }
 
-  private openBranch(repo: Repo, worktrees: Worktrees, list: BranchList, target: Target, inTab: boolean, cx: Context) {
-    this.task(cx, async (progress) => {
-      try {
-        const path = await worktrees.prepare(target, list, progress);
-        this.launch(path, this.tabName(list, repo, path), inTab);
-      } catch (e) {
-        if (!(e instanceof DirtyCheckout)) throw e;
-        this.show({ kind: "dirty", repo, worktrees, list, target, path: e.path, files: e.files }, cx, { clearQuery: false });
-      }
-    });
+  private async openBranch(
+    repo: Repo, worktrees: Worktrees, list: BranchList, target: Target, inTab: boolean, progress: Progress, cx: Context,
+  ): Promise<void> {
+    try {
+      const path = await worktrees.prepare(target, list, progress);
+      this.launch(path, this.tabName(list, repo, path), inTab);
+    } catch (e) {
+      if (!(e instanceof DirtyCheckout)) throw e;
+      this.show({ kind: "dirty", repo, worktrees, list, target, path: e.path, files: e.files }, cx, { clearQuery: false });
+    }
   }
 
   private cleanUp(s: Extract<Screen, { kind: "dirty" }>, how: Cleanup | "keep", inTab: boolean, cx: Context) {
     if (how === "keep") return this.launch(s.path, this.tabName(s.list, s.repo, s.path), inTab);
-    this.task(cx, async (progress) => {
+    this.task(cx, async (progress, cx) => {
       progress(how === "stash" ? "Stashing changes…" : "Discarding changes…");
       await s.worktrees.clean(s.path, how, s.target.name);
       this.show({ kind: "branches", repo: s.repo, worktrees: s.worktrees, list: s.list }, cx, { clearQuery: false });
-      this.openBranch(s.repo, s.worktrees, s.list, s.target, inTab, cx);
+      await this.openBranch(s.repo, s.worktrees, s.list, s.target, inTab, progress, cx);
     });
   }
 
@@ -166,7 +173,7 @@ export default class Mittens extends View {
     closeOverlay(props().overlay);
     const argv = [this.opencode];
     if (inTab) run("tab.new", { name, folder, argv });
-    else run("terminal.open", { argv, folder, place: "right" });
+    else run("terminal.open", { argv, folder, place: SPLIT });
   }
 
   private tabName(list: BranchList, repo: Repo, path: string): string {
@@ -219,7 +226,7 @@ export default class Mittens extends View {
   private header(t: Colors): NativeElement {
     const s = this.screen;
     const title = s.kind === "repos" ? "Open OpenCode in…" : `Branch for ${s.repo.name}`;
-    const hint = s.kind === "repos" ? "↵ next · Esc" : "↵ split · ⌘↵ tab · Esc back";
+    const hint = s.kind === "repos" ? "↵ next · Esc" : `↵ split ${SPLIT === "down" ? "↓" : "→"} · ⌘↵ tab · Esc back`;
     return h_flex().items_center()
       .child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(title))
       .child(div().text_size(11).text_color(t.dim).child(hint));
