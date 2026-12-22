@@ -32,14 +32,15 @@ opens there in a split or a new tab.
   - Otherwise `git worktree add` at `<worktrees.directory>/<repo>/<branch with / → ->` (Herdr's settings, default `~/.herdr/worktrees`), tracking `origin/<branch>` when it is only remote.
   - Then `git merge --ff-only origin/<branch>` and verify `HEAD == origin/<branch>`; otherwise show how many local commits are ahead and stop.
   - Create: `git worktree add --no-track -b <name> <path> origin/<default>`, verify it equals `origin/<default>`.
-- Enter opens OpenCode in a split to the right (`terminal.open {argv, folder, place: "right"}`); Cmd+Enter in a new tab (`tab.new {name, folder, argv}`), named `<repo>: <branch folder>` for worktrees.
+- Enter opens OpenCode in a split to the right (`terminal.open {argv, folder, place}`, `place` `"right"` for `mittens`, `"down"` for `mittens-down`); Cmd+Enter in a new tab (`tab.new {name, folder, argv}`), named `<repo>: <branch folder>` for worktrees.
 - Esc goes back from step 2 (or from the uncommitted-changes question) and closes from step 1. It does nothing while git runs.
 
 ## Built from
 
 - TypeScript in `src/` (`main.ts` view, `worktrees.ts`, `git.ts`, `repos.ts`, `opencode.ts`, `config.ts`), bundled by esbuild into `mods/mittens/main.js` with `herdr`, `gpui-kit` and `gpui-base` external.
 - One mod, `mods/mittens/` (`main.js`, `mod.json` with `place: "none"`, a popup overlay at the top, and a palette entry running `mod.open {name: "mittens"}`).
-- Key: `"cmd-alt-o": "mod.open:mittens"` in `keys.json`'s `global` section.
+- Keys: `"cmd-alt-o": "mod.open:mittens"` and `"cmd-alt-shift-o": "mod.open:mittens-down"` in `keys.json`'s `global` section.
+- `mods/mittens-down/` is the same bundle built with `__SPLIT__ = "down"` (esbuild `define`, `scripts/build.mjs`): `mod.open` takes only a name, so each split direction is its own mod.
 - gpui-base `InputState` + `Input`, `ScrollHandle` for keeping the selection in view.
 - herdr: `exec` (`find`, `git`, `/bin/sh -c 'command -v opencode'`), `home`, `settings().worktrees`, `run` (`terminal.open`, `tab.new`), `props`, `closeOverlay`, `theme`, `checking`.
 

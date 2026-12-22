@@ -30,7 +30,8 @@ hit Enter. Mittens fetches, makes a git worktree if needed, fast-forwards it to
    - It fast-forwards to `origin/<branch>` (`--ff-only`: never a merge commit,
      never throws your commits away) and checks the result is **exactly**
      `origin/<branch>`. If not, OpenCode doesn't open and you get the reason.
-4. :rocket: **OpenCode opens** in a split to the right (**Enter**) or in a new tab
+4. :rocket: **OpenCode opens** in a split to the right (**Enter**; below with
+   **⌘⌥⇧O**) or in a new tab
    (**⌘Enter**).
 
 If the folder that's about to open has uncommitted changes, Mittens asks first:
@@ -45,10 +46,11 @@ Folders that aren't git repos skip the branch step and open straight away.
 
 | Key | What it does |
 |---|---|
-| **⌘⌥O** | Open Mittens |
+| **⌘⌥O** | Open Mittens (OpenCode opens in a split to the right) |
+| **⌘⌥⇧O** | Open Mittens (OpenCode opens in a split below) |
 | type | Filter repos / branches, or type a new branch name |
 | **↑ / ↓** | Move |
-| **Enter** | Next step, or open OpenCode in a split |
+| **Enter** | Next step, or open OpenCode in a split (right or below) |
 | **⌘Enter** | Open OpenCode in a new tab |
 | **Esc** | Back to the repo list, or close |
 
@@ -64,16 +66,17 @@ Needs [Herdr](https://herdr.dev), [OpenCode](https://opencode.ai) and git.
 
 ```sh
 git clone https://github.com/ddvleeuwen/mittens /tmp/mittens
-cp -R /tmp/mittens/mods/mittens ~/.config/herdr-app/mods/
+cp -R /tmp/mittens/mods/mittens /tmp/mittens/mods/mittens-down ~/.config/herdr-app/mods/
 ```
 
-Then add the key to the `"global"` section of `~/.config/herdr-app/keys.json`:
+Then add the keys to the `"global"` section of `~/.config/herdr-app/keys.json`:
 
 ```json
 "cmd-alt-o": "mod.open:mittens",
+"cmd-alt-shift-o": "mod.open:mittens-down",
 ```
 
-Herdr picks both up straight away, no restart needed.
+Herdr picks them up straight away, no restart needed.
 Check it with `herdr-app check ~/.config/herdr-app/mods/mittens`.
 
 ## :wrench: Configure
@@ -99,7 +102,9 @@ OpenCode is found on your `PATH`, falling back to `~/.opencode/bin/opencode`.
 ## :technologist: Development
 
 Mittens is written in TypeScript in `src/` and bundled with esbuild into
-`mods/mittens/main.js`, the one file Herdr loads. The built file is committed,
+`mods/mittens/main.js` and `mods/mittens-down/main.js` (Herdr loads one
+`main.js` per mod, and `mod.open` takes no arguments, so each split direction
+is its own mod). The built file is committed,
 so installing needs no build step.
 
 ```
@@ -110,6 +115,7 @@ src/
   repos.ts      finding repos and ranking search results
   opencode.ts   locating the opencode binary
   config.ts     search roots, depth, defaults
+scripts/build.mjs  builds mods/mittens (split right) and mods/mittens-down (split below)
 ```
 
 ```sh

@@ -6,9 +6,9 @@
   "scripts": {
     "types": "mkdir -p types && cp \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}\"/herdr.d.ts \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}\"/gpui-kit.d.ts types/",
     "typecheck": "tsc --noEmit",
-    "build": "esbuild src/main.ts --bundle --format=esm --target=es2022 --external:herdr --external:gpui-kit --external:gpui-base --outfile=mods/mittens/main.js --banner:js=\"// Built from src/ by 'npm run build'. Edit the TypeScript, not this file.\"",
-    "check": "npm run typecheck && npm run build && herdr-app check mods/mittens",
-    "install-local": "npm run build && mkdir -p \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/mittens\" && cp mods/mittens/main.js mods/mittens/mod.json \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/mittens/\""
+    "build": "node scripts/build.mjs",
+    "check": "npm run typecheck && npm run build && herdr-app check mods/mittens && herdr-app check mods/mittens-down",
+    "install-local": "npm run build && for m in mittens mittens-down; do mkdir -p \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/$m\" && cp mods/$m/main.js mods/$m/mod.json \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/$m/\"; done"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
